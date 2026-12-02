@@ -41,11 +41,19 @@
   tick(); const timer=setInterval(tick,1000);
   const msg=t=>document.getElementById('msg').textContent=t;
   const store={ get(){ try{ return localStorage.getItem('u89k'); }catch(e){ return null; } }, set(v){ try{ localStorage.setItem('u89k',v); }catch(e){} }, del(){ try{ localStorage.removeItem('u89k'); }catch(e){} } };
-  async function open(key, fromStore){
-    msg('…');
+  async function getData(){
+    const r=await fetch('g.dat?v='+Date.now(),{cache:'no-store'}); if(!r.ok) throw new Error('fetch');
+    const total=+r.headers.get('content-length')||0;
+    if(!r.body||!total) return new Uint8Array(await r.arrayBuffer());
+    const rd=r.body.getReader(), parts=[]; let got=0;
+    for(;;){ const {done,value}=await rd.read(); if(done) break; parts.push(value); got+=value.length; msg('loading '+Math.min(99,Math.round(got/total*100))+'%'); }
+    const buf=new Uint8Array(got); let o=0; for(const p of parts){ buf.set(p,o); o+=p.length; } return buf;
+  }
+  async function open(key, fromStore, tries){
+    tries=tries||0; msg('loading…');
     try{
-      const r=await fetch('g.dat?v='+Date.now(),{cache:'no-store'}); if(!r.ok) throw new Error('fetch');
-      const buf=new Uint8Array(await r.arrayBuffer()); const salt=buf.slice(0,16), iv=buf.slice(16,28), ct=buf.slice(28);
+      let buf; try{ buf=await getData(); }catch(e){ if(tries<2){ return setTimeout(()=>open(key,fromStore,tries+1),1500); } throw new Error('fetch'); }
+      msg('opening…'); const salt=buf.slice(0,16), iv=buf.slice(16,28), ct=buf.slice(28);
       const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),'PBKDF2',false,['deriveKey']);
       const k=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
       const html=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv},k,ct));
@@ -53,8 +61,9 @@
       try{ history.replaceState(null,'',location.pathname); }catch(e){}
       document.open(); document.write(html); document.close();
     }catch(e){
+      if(e&&e.message==='fetch'){ msg('offline? reload to retry'); return; }
       if(fromStore) store.del();
-      msg(e&&e.message==='fetch'?'offline?':'');
+      msg('wrong key');
       document.getElementById('lock').style.display='flex';
     }
   }
