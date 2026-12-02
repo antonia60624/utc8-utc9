@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0b1030">
+<title>utc8-utc9</title>
+<style>
+  :root{ color-scheme:dark; }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; background:#0b1030; color:#e9ecff; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  body{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:28px; padding:24px; text-align:center; }
+  h1{ margin:0; font-size:14px; letter-spacing:.3em; font-weight:500; color:#8f9bd6; }
+  .clocks{ display:flex; gap:18px; flex-wrap:wrap; justify-content:center; }
+  .c{ width:150px; padding:18px 10px 14px; border:1px solid #2a3470; border-radius:14px; background:#111842; }
+  .c b{ display:block; font-size:30px; font-weight:600; letter-spacing:.04em; }
+  .c span{ display:block; margin-top:6px; font-size:12px; color:#8f9bd6; }
+  .gap{ font-size:12px; color:#6f7ab8; }
+  #lock{ display:none; gap:8px; }
+  #lock input{ width:180px; padding:8px 10px; border-radius:9px; border:1px solid #2a3470; background:#0d1438; color:#e9ecff; font:inherit; font-size:13px; }
+  #lock button{ padding:8px 14px; border-radius:9px; border:1px solid #3a46a0; background:#1b2566; color:#e9ecff; font:inherit; font-size:13px; }
+  #msg{ min-height:16px; font-size:12px; color:#8f9bd6; }
+  footer{ position:fixed; bottom:14px; font-size:11px; color:#4a5596; }
+</style>
+</head>
+<body>
+<h1>UTC+8 ⇄ UTC+9</h1>
+<div class="clocks">
+  <div class="c"><b id="t8">--:--:--</b><span>UTC+8 · Taipei</span></div>
+  <div class="c"><b id="t9">--:--:--</b><span>UTC+9 · Tokyo</span></div>
+</div>
+<div class="gap">Δ 1h · two time zones, one present.</div>
+<form id="lock"><input id="k" autocomplete="off" placeholder="key" aria-label="key"><button>open</button></form>
+<div id="msg"></div>
+<footer>2026.12.03 — 12.13</footer>
+<script>
+(function(){
+  const pad=n=>String(n).padStart(2,'0');
+  const tick=()=>{ const now=Date.now(); for(const [id,off] of [['t8',8],['t9',9]]){ const d=new Date(now+off*3600e3); document.getElementById(id).textContent=pad(d.getUTCHours())+':'+pad(d.getUTCMinutes())+':'+pad(d.getUTCSeconds()); } };
+  tick(); const timer=setInterval(tick,1000);
+  const msg=t=>document.getElementById('msg').textContent=t;
+  const store={ get(){ try{ return localStorage.getItem('u89k'); }catch(e){ return null; } }, set(v){ try{ localStorage.setItem('u89k',v); }catch(e){} }, del(){ try{ localStorage.removeItem('u89k'); }catch(e){} } };
+  async function open(key, fromStore){
+    msg('…');
+    try{
+      const r=await fetch('g.dat?v='+Date.now(),{cache:'no-store'}); if(!r.ok) throw new Error('fetch');
+      const buf=new Uint8Array(await r.arrayBuffer()); const salt=buf.slice(0,16), iv=buf.slice(16,28), ct=buf.slice(28);
+      const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),'PBKDF2',false,['deriveKey']);
+      const k=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+      const html=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv},k,ct));
+      store.set(key); clearInterval(timer);
+      try{ history.replaceState(null,'',location.pathname); }catch(e){}
+      document.open(); document.write(html); document.close();
+    }catch(e){
+      if(fromStore) store.del();
+      msg(e&&e.message==='fetch'?'offline?':'');
+      document.getElementById('lock').style.display='flex';
+    }
+  }
+  document.getElementById('lock').addEventListener('submit',ev=>{ ev.preventDefault(); const v=document.getElementById('k').value.trim(); if(v) open(v,false); });
+  const m=/[#&]k=([^&]+)/.exec(location.hash);
+  if(m) open(decodeURIComponent(m[1]),false);
+  else if(store.get()) open(store.get(),true);
+  else document.getElementById('lock').style.display='flex';
+})();
+</script>
+</body>
+</html>
