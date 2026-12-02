@@ -68,6 +68,7 @@
     }
   }
   document.getElementById('lock').addEventListener('submit',ev=>{ ev.preventDefault(); const v=document.getElementById('k').value.trim(); if(v) open(v,false); });
+  const pv=/[#&]p=([01])/.exec(location.hash); if(pv){ try{ if(pv[1]==='1') localStorage.setItem('hgxz-preview','1'); else localStorage.removeItem('hgxz-preview'); }catch(e){} }
   const m=/[#&]k=([^&]+)/.exec(location.hash);
   if(m) open(decodeURIComponent(m[1]),false);
   else if(store.get()) open(store.get(),true);
